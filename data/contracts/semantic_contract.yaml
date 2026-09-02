@@ -1,0 +1,185 @@
+version: 1.0.0
+domain: AgriCommodities_Arbitrage_Intelligence
+kpis:
+  net_realized_margin:
+    display_name: Net Realized Margin (NRM per MT)
+    unit: INR/MT
+    formula: P_dest - P_proc - C_transit - C_storage - (Spoilage_Pct * P_dest)
+    description: Final net profit margin per metric ton after accounting for procurement,
+      cold-chain transport, storage, and decay spoilage.
+    lineage:
+    - mandi_spot_ledger
+    - contract_farming_ledger
+    - cold_chain_telemetry
+    - export_maritime_ledger
+    cadence: Daily
+    thresholds:
+      anomaly_rule: 3_sigma_ewma
+      materiality_pct: 10.0
+      critical_drop_pct: 20.0
+    rbac_visibility:
+    - CEO
+    - Distribution Manager
+    - Procurement Manager
+    - Transportation Manager
+    - Storage Manager
+    masked_for: []
+  spatial_arbitrage_spread:
+    display_name: Spatial Arbitrage Spread (SAS)
+    unit: INR/Qtl
+    formula: P_destination_wholesale - P_origin_mandi - Freight_Cost_per_Qtl
+    description: Instantaneous gross margin capture across geographic mandis and export
+      terminals.
+    lineage:
+    - mandi_spot_ledger
+    - export_maritime_ledger
+    cadence: Daily
+    thresholds:
+      minimum_viable_spread: 350.0
+      materiality_pct: 12.0
+    rbac_visibility:
+    - CEO
+    - Distribution Manager
+    - Procurement Manager
+    masked_for:
+    - Transportation Manager
+    - Storage Manager
+  temporal_arbitrage_spread:
+    display_name: Temporal Arbitrage Spread (TAS)
+    unit: INR/Qtl
+    formula: P_forecast_tau - P_current_spot - (tau * Daily_Cold_Storage_Cost) - (Arrhenius_Decay_tau
+      * P_forecast_tau)
+    description: Anticipated price appreciation gain over holding duration tau minus
+      biophysical decay write-downs and electricity costs.
+    lineage:
+    - xgboost_engine
+    - itransformer_engine
+    - decay_kinetics
+    cadence: Daily
+    thresholds:
+      holding_decision_threshold: TAS > SAS
+      materiality_pct: 8.0
+    rbac_visibility:
+    - CEO
+    - Storage Manager
+    - Distribution Manager
+    masked_for:
+    - Transportation Manager
+    - Procurement Manager
+  transit_spoilage_loss_pct:
+    display_name: Transit Spoilage Loss %
+    unit: '%'
+    formula: 1.0 - exp(-k0 * exp(-Ea / (R * Temp_K)) * (1.0 + beta * RH_pct) * Transit_Hours)
+    description: Biophysical mass and grade degradation modeled via Arrhenius shelf-life
+      kinetics under reefer temperature & humidity stress.
+    lineage:
+    - cold_chain_telemetry
+    - macro_weather_ledger
+    cadence: Hourly
+    thresholds:
+      safe_limit_pct: 3.0
+      warning_limit_pct: 5.0
+      critical_limit_pct: 8.0
+    rbac_visibility:
+    - CEO
+    - Transportation Manager
+    - Storage Manager
+    masked_for:
+    - Procurement Manager
+  contract_fulfillment_ratio:
+    display_name: Contract Fulfillment Ratio (CFR)
+    unit: '%'
+    formula: (Delivered_Grade_A_Volume_MT / Committed_Contract_Volume_MT) * 100.0
+    description: Realized compliance rate of contract farmers against pre-agreed volume
+      and Brix quality thresholds.
+    lineage:
+    - contract_farming_ledger
+    cadence: Batch / Weekly
+    thresholds:
+      target_pct: 92.0
+      warning_pct: 85.0
+      breach_penalty_threshold_pct: 75.0
+    rbac_visibility:
+    - CEO
+    - Procurement Manager
+    masked_for:
+    - Transportation Manager
+    - Storage Manager
+    - Distribution Manager
+rbac_entitlements:
+  CEO:
+    role: Chief Executive Officer
+    visible_columns:
+    - '*'
+    masked_columns: []
+    can_approve_consensus_action: true
+    view_scope: Enterprise Wide
+  Procurement Manager:
+    role: Procurement & Farmgate Head
+    visible_columns:
+    - farmer_id
+    - contract_agreed_floor_price
+    - brix_level
+    - moisture_pct
+    - spot_mandi_price
+    - cfr
+    - procurement_cost
+    masked_columns:
+    - freight_rate_inr
+    - ocean_freight_cif
+    - export_fob_price
+    - metro_wholesale_price
+    can_approve_consensus_action: false
+    view_scope: Farmgate & Mandi Operations
+  Transportation Manager:
+    role: Fleet & Reefer Logistics Head
+    visible_columns:
+    - reefer_id
+    - corridor
+    - transit_hours
+    - cabin_temp_c
+    - rh_pct
+    - vibration_index
+    - fuel_cost
+    - spoilage_loss_pct
+    masked_columns:
+    - farmer_contract_margin
+    - export_fob_price
+    - cif_dubai
+    - cif_singapore
+    - contract_agreed_floor_price
+    can_approve_consensus_action: false
+    view_scope: Cold-Chain Corridors & Telemetry
+  Storage Manager:
+    role: Cold Storage & Inventory Head
+    visible_columns:
+    - facility_id
+    - occupancy_pct
+    - holding_days
+    - storage_temp_c
+    - rh_pct
+    - arrhenius_decay_pct
+    - energy_cost_per_day
+    masked_columns:
+    - freight_rate_inr
+    - ocean_freight_cif
+    - farmer_id
+    - contract_agreed_floor_price
+    can_approve_consensus_action: false
+    view_scope: Warehouse & CA Holding Facilities
+  Distribution Manager:
+    role: Wholesale & Export Sales Head
+    visible_columns:
+    - destination_hub
+    - metro_wholesale_price
+    - cif_dubai
+    - cif_singapore
+    - cif_colombo
+    - spatial_spread
+    - export_margin
+    masked_columns:
+    - farmer_id
+    - contract_agreed_floor_price
+    - procurement_discount_pct
+    can_approve_consensus_action: false
+    view_scope: Domestic Wholesale & Global Terminals
